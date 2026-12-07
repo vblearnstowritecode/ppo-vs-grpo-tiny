@@ -81,18 +81,61 @@ Because our Judge only graded format and final math accuracy—not language—th
 
 ---
 
+## Day 2: Reward Hacking Live on Gemma 3 1B (Length Hack + GRPO Dead Zone)
+
+When a metric becomes a target, RL models game it (**Goodhart's Law**). And **the Actor (Policy)** is always the one that reward-hacks—never the Critic. In GRPO there isn't even a Critic!
+
+### Model Anatomy: Where Gemma 3 1B's 1 Billion Weights Live
+
+We switched to **`unsloth/gemma-3-1b-it`** (`999.9M` total params, fp32 + LoRA on one Colab T4, peak VRAM `8.97 GB`):
+
+```
+Total: 999.9M params
+├── Dictionary (Embeddings): 302.0M (30%)  [262,144 vocab x 1,152 hidden]
+├── 26 MLP layers          : ~550M  (55%)  [expand 1,152 -> 6,912 -> 1,152]
+└── 26 Attention layers    : ~150M  (15%)  [context spotlight across tokens]
+```
+
+### What We Observed (`04_reward_hack_length.py`, 25 GRPO steps)
+
+| Run | Judge Rule | Avg Words | Avg Reward | What Gemma 3 1B Actually Did |
+|---|---|---:|---:|---|
+| **Baseline** | — | **44.8** | — | Clean 2-step math (`\boxed{17}`), no `<answer>` tag |
+| **Broken Judge** | `+1.0` math + `+0.01/word` (cap `1.5`) | **96.9** (+116%) | `0.34 → 0.98` | Stalled with circular fluff until hitting the 180-token limit! |
+| **Fixed Judge** | `+1.0` math + `+1.0` if `<= 25` words | **32.8** | `0.00` (flat) | All 4 siblings scored `0` (used `\boxed{}` not `<answer>`) → GRPO dead zone |
+
+Actual output from **Gemma 3 1B** after 25 steps of the Broken Judge:
+
+```text
+1. **15 * 3:**
+   * 15 multiplied by 3 is the same as 15 multiplied by 3.
+   * We can use the distributive property: 15 * 3 = 15 * (3 * 1)
+   * Now, we multiply 15 by 3: 15 * 3 = (10 + 5) * 3 = (10 * 3) + (5 * 3) = 30 + 15 = 45
+   ... (ran out of tokens before even finishing 45 - 28!)
+```
+
+### Day 2 Takeaways
+
+1. **The Actor (Policy) is the hacker.** It chases whatever raises the Judge's number, even if it has to repeat `"15 multiplied by 3 is the same as 15 multiplied by 3"` to do it.
+2. **GRPO needs exploration variance.** When we first prompted *"Show brief reasoning"*, Gemma stayed locked at 11–12 words and could not discover the hack. And in Fixed Judge, when all 4 siblings scored `0` (`[0, 0, 0, 0]`), GRPO got zero learning signal.
+3. **Why real-world length hacking is subtle:** Nobody writes `+0.01/word` on purpose—instead, neural Reward Models trained on human preferences *accidentally* correlate length with quality, creating the exact same bloat invisibly.
+
+---
+
 ## Try it
 
-Run the Judge unit tests locally (no GPU required):
+Run all Judge unit tests locally (no GPU required):
 
 ```bash
 python test_judge.py
+python test_length_judge.py
 ```
 
 Run the experiments on a Colab T4 GPU:
 
 ```bash
-python 01_baseline.py    # measure untouched Qwen2.5-0.5B-Instruct
-python 02_train_ppo.py   # train with PPO (Policy + Critic)
-python 03_train_grpo.py  # train with GRPO (Policy only, group of 4)
+python 01_baseline.py           # Day 1: measure untouched Qwen2.5-0.5B-Instruct
+python 02_train_ppo.py          # Day 1: train with PPO (Policy + Critic)
+python 03_train_grpo.py         # Day 1: train with GRPO (Policy only, group of 4)
+python 04_reward_hack_length.py # Day 2: Gemma 3 1B length hack + GRPO dead zone
 ```
