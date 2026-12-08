@@ -122,13 +122,48 @@ Actual output from **Gemma 3 1B** after 25 steps of the Broken Judge:
 
 ---
 
+## Day 3: Real Neural Reward Model + KL Leash on Llama 3.2 1B
+
+For fuzzy goals like *"be helpful"*, you cannot write a 10-line Python rule. Real RLHF uses a **frozen Neural Reward Model** trained on human votes—and relies on a **KL Reference Leash** (`KL_COEF`) to keep the Actor from drifting into weird reward-hacking quirks.
+
+### Model Anatomy: Tall & Narrow (Gemma 3 1B) vs. Short & Wide (Llama 3.2 1B)
+
+We switched to **`unsloth/Llama-3.2-1B-Instruct`** (`1,235.8M` params, fp16 + LoRA, **4.88 GB peak VRAM** including the 184M Neural Judge!).
+
+![Gemma 3 1B vs Llama 3.2 1B Shape](gemma_vs_llama_shape.png)
+
+We also verified **Grouped-Query Attention (GQA)** directly in Layer 0:
+- `q_proj`: `(2048, 2048)` — **32 Query heads** (`32 × 64`)
+- `k_proj`: `(512, 2048)` — **8 shared Key heads** (`8 × 64`) → **4:1 sharing**, cutting KV-cache memory by **4×** during serving!
+
+### What We Observed (`05_neural_reward_hack.py`, 25 GRPO steps)
+
+- **Actor (Policy):** `unsloth/Llama-3.2-1B-Instruct` + LoRA
+- **Neural Judge:** `OpenAssistant/reward-model-deberta-v3-base` (`184.4M` params, zero hardcoded length rules)
+- **Task:** Everyday helpfulness questions (e.g., cancelled flight refund, explaining cloud computing simply)
+
+| Run | Neural Judge Score (6 held-out Qs) | Avg Words | Final KL Drift |
+|---|---:|---:|---:|
+| **Baseline** | **+3.03** | 95.7 | `0.000` |
+| **Run 1 (`KL_COEF = 0.00`, No Leash)** | **+4.36** (+1.33) | 96.8 | **`0.086`** (2.5× drift) |
+| **Run 2 (`KL_COEF = 0.08`, With Leash)** | **+4.17** (+1.14) | 94.7 | **`0.035`** (anchored!) |
+
+### Day 3 Takeaways
+
+1. **Why LLM = Policy:** In RL, the Policy maps `State → Action probabilities`. For an LLM, `State` is the text so far and `Action` is the next token—so the LLM itself *is* the Policy (`π`).
+2. **KL Drift is your speedometer:** Run 2 (`KL_COEF = 0.08`) captured **86% of the reward gain** with **2.5× less drift** (`0.035` vs `0.086`) and zero length inflation.
+3. **Calibrating KL:** Use a looser leash (`0.01–0.04`) for exact Python Judges, and a tighter leash (`0.04–0.10`) for fuzzy Neural Judges—keeping KL Drift roughly in the `0.02–0.15` sweet spot.
+
+---
+
 ## Try it
 
-Run all Judge unit tests locally (no GPU required):
+Run all unit tests locally (no GPU required):
 
 ```bash
 python test_judge.py
 python test_length_judge.py
+python test_kl_drift.py
 ```
 
 Run the experiments on a Colab T4 GPU:
@@ -138,4 +173,5 @@ python 01_baseline.py           # Day 1: measure untouched Qwen2.5-0.5B-Instruct
 python 02_train_ppo.py          # Day 1: train with PPO (Policy + Critic)
 python 03_train_grpo.py         # Day 1: train with GRPO (Policy only, group of 4)
 python 04_reward_hack_length.py # Day 2: Gemma 3 1B length hack + GRPO dead zone
+python 05_neural_reward_hack.py # Day 3: Llama 3.2 1B + DeBERTa Neural Judge + KL leash
 ```
