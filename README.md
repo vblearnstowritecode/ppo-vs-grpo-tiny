@@ -189,6 +189,33 @@ We switched to a 4th family—**`HuggingFaceTB/SmolLM2-1.7B-Instruct`** (`1,711.
 
 ---
 
+## Day 5: GPU Memory Bandwidth — Prefill vs. Decode & Batching on a T4
+
+When an LLM generates 1 word (`batch = 1`), the GPU must stream **all** model weights in small slices from **VRAM** (the pantry) onto tiny **SRAM** (the cutting board). On a Tesla T4 (`320 GB/s` VRAM vs. `65 TFLOPS` math), hauling `3.4 GB` of weights takes **~200× longer** than the math itself—leaving math cores idle (**memory-bandwidth bound**).
+
+```
+Prefill (512 prompt tokens): haul weights ONCE -> reuse 512x -> compute-bound (FAST!)
+Decode  (batch = 1)        : haul weights ONCE -> reuse   1x -> memory-bound  (SLOW!)
+Decode  (batch = 16)       : haul weights ONCE -> reuse  16x -> ~16x throughput!
+```
+
+### What We Measured Live (`07_memory_bandwidth_bench.py`, Tesla T4, `SmolLM2-1.7B`)
+
+| Test | Weights Hauled / Step | Latency | Throughput | Key Takeaway |
+|---|---:|---:|---:|---|
+| **Prefill (512 tokens, fp16)** | 3.19 GB | `100.9 ms` total | **5,074 tok/s** | **186× faster** than `batch=1` decode! |
+| **Decode (`batch=1`, fp16)** | 3.19 GB | `36.8 ms/step` | **27.2 tok/s** | Memory & launch-overhead bound |
+| **Decode (`batch=16`, fp16)** | 3.19 GB | **`31.9 ms/step`** | **501.3 tok/s** | **18.5× throughput** at the *same* per-step speed! |
+| **Decode (`batch=1`, fp32)** | 6.38 GB | `32.3 ms/step` | **31.0 tok/s** | Reached **198 GB/s** effective VRAM bandwidth |
+
+### Day 5 Takeaways
+
+1. **Reading (Prefill) is 186× faster than writing (Decode):** Reading 512 prompt tokens runs in parallel (`5,074 tok/s`), while writing 1 word at a time crawls at `27.2 tok/s`.
+2. **Batching gives you almost-free throughput:** Serving **16 users at once** took `31.9 ms/step` (same as 1 user!) while boosting total speed **18.5×** (`27.2 → 501.3 tok/s`).
+3. **Why inference engines use CUDA graphs:** At `batch=1`, eager PyTorch spent extra time on CPU kernel-launch overhead (making `fp16` slightly slower than `fp32`), which is why vLLM and llama.cpp use CUDA graphs to keep the GPU fed.
+
+---
+
 ## Try it
 
 Run all unit tests locally (no GPU required):
@@ -198,15 +225,17 @@ python test_judge.py
 python test_length_judge.py
 python test_kl_drift.py
 python test_dpo_loss.py
+python test_roofline_math.py
 ```
 
 Run the experiments on a Colab T4 GPU:
 
 ```bash
-python 01_baseline.py           # Day 1: measure untouched Qwen2.5-0.5B-Instruct
-python 02_train_ppo.py          # Day 1: train with PPO (Policy + Critic)
-python 03_train_grpo.py         # Day 1: train with GRPO (Policy only, group of 4)
-python 04_reward_hack_length.py # Day 2: Gemma 3 1B length hack + GRPO dead zone
-python 05_neural_reward_hack.py # Day 3: Llama 3.2 1B + DeBERTa Neural Judge + KL leash
-python 06_train_dpo.py          # Day 4: SmolLM2-1.7B DPO (no Critic, no Judge, 23s!)
+python 01_baseline.py              # Day 1: measure untouched Qwen2.5-0.5B-Instruct
+python 02_train_ppo.py             # Day 1: train with PPO (Policy + Critic)
+python 03_train_grpo.py            # Day 1: train with GRPO (Policy only, group of 4)
+python 04_reward_hack_length.py    # Day 2: Gemma 3 1B length hack + GRPO dead zone
+python 05_neural_reward_hack.py    # Day 3: Llama 3.2 1B + DeBERTa Neural Judge + KL leash
+python 06_train_dpo.py             # Day 4: SmolLM2-1.7B DPO (no Critic, no Judge, 23s!)
+python 07_memory_bandwidth_bench.py # Day 5: T4 Prefill vs Decode & batch=1 vs batch=16
 ```
