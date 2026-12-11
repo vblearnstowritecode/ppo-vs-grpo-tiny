@@ -216,6 +216,36 @@ Decode  (batch = 16)       : haul weights ONCE -> reuse  16x -> ~16x throughput!
 
 ---
 
+## Day 6: Positional Encoding (RoPE) & `llama.cpp` Quantization (`Q8_0` vs. `Q4_K_M`)
+
+Because Prefill reads all words in parallel using addition (`3 + 7 == 7 + 3`), raw Attention treats `"Dog bites"` and `"bites Dog"` identically. **RoPE** (*Rotary Positional Embedding*) fixes this by rotating **`Q` and `K`** (never `V`) by an angle based on each word's position—like hands on a clock.
+
+```
+Before RoPE:  "Dog bites" -> scores (0, 1)   |  "bites Dog" -> scores (0, 1)   [identical!]
+After  RoPE:  "Dog bites" -> scores (+1, +1) -> V mix (5.0, 10.0)
+              "bites Dog" -> scores (-1, +1) -> V mix (1.2, 17.6)              [order preserved!]
+```
+
+### `llama.cpp` & GGUF Quantization (`08_llamacpp_race_t4.py`, `SmolLM2-1.7B`)
+
+We also explored **`llama.cpp`** (C++/CUDA inference on compact `.gguf` files) vs. **`vLLM`** (PagedAttention + CUDA graphs for high-concurrency APIs), and decoded `Q8_0` (32 weights per shared scale, 8-bit integers) vs. `Q4_K_M` (4-bit asymmetric `0..15` + `min` offset, keeping sensitive layers at 6-bit).
+
+| Engine & Format | File Size | Backend | Prefill (512 tok) | Decode (64 tok) |
+|---|---:|---|---:|---:|
+| **Eager PyTorch `fp16`** (Day 5) | `3.19 GB` | **T4 GPU** | **5,074 tok/s** | **27.2 tok/s** |
+| **`llama.cpp` `Q8_0`** (8-bit) | `1.69 GiB` | CPU (1 thr)* | `13.0 tok/s` | `4.33 tok/s` |
+| **`llama.cpp` `Q4_K_M`** (4-bit) | **`0.98 GiB`** | CPU (1 thr)* | **`21.8 tok/s`** (1.7×) | **`6.26 tok/s`** (1.45×) |
+
+*\*Infra catch: the prebuilt Ubuntu CUDA tarball silently fell back to 1-thread CPU due to a CUDA runtime mismatch on Colab—a classic reminder to always check `backend: CUDA` in `llama-bench`!*
+
+### Day 6 Takeaways
+
+1. **RoPE rotates `Q` and `K`, never `V`:** Turning `(x, y)` by `90° → (-y, x)` changes Attention scores based purely on *relative distance* between words, while keeping `V`'s meaning intact.
+2. **4-bit `Q4_K_M` shrinks size ~3× and speeds up inference:** Even on 1 CPU thread, dropping from `Q8_0` (`1.69 GiB`) to `Q4_K_M` (`0.98 GiB`) boosted speed **1.45×–1.7×**.
+3. **Engine rule of thumb:** Use **`llama.cpp`** for local/edge/1–10 users (including GPU+CPU layer splitting); use **`vLLM`** for high-traffic APIs serving 50+ concurrent users.
+
+---
+
 ## Try it
 
 Run all unit tests locally (no GPU required):
@@ -226,6 +256,7 @@ python test_length_judge.py
 python test_kl_drift.py
 python test_dpo_loss.py
 python test_roofline_math.py
+python test_rope.py
 ```
 
 Run the experiments on a Colab T4 GPU:
@@ -238,4 +269,5 @@ python 04_reward_hack_length.py    # Day 2: Gemma 3 1B length hack + GRPO dead z
 python 05_neural_reward_hack.py    # Day 3: Llama 3.2 1B + DeBERTa Neural Judge + KL leash
 python 06_train_dpo.py             # Day 4: SmolLM2-1.7B DPO (no Critic, no Judge, 23s!)
 python 07_memory_bandwidth_bench.py # Day 5: T4 Prefill vs Decode & batch=1 vs batch=16
+python 08_llamacpp_race_t4.py      # Day 6: llama.cpp GGUF Q8_0 vs Q4_K_M benchmark
 ```
