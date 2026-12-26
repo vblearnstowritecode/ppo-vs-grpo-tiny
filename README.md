@@ -30,4 +30,4 @@ Six hands-on experiments on a single Colab **Tesla T4 (16 GB)** comparing **PPO*
 
 Want to run the 6 CPU unit test suites or reproduce any of the 8 Colab T4 scripts?
 
-👉 Read **[AGENT_REPLICATE.md](./AGENT_REPLICATE.md)**
+Read **[AGENT_REPLICATE.md](./AGENT_REPLICATE.md)**

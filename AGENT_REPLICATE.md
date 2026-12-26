@@ -35,14 +35,14 @@ python test_rope.py
 ## GPU Experiments (Colab T4)
 
 ```bash
-python 01_baseline.py               # Day 1: measure untouched Qwen2.5-0.5B-Instruct (20 fixed prompts, seed=42)
-python 02_train_ppo.py              # Day 1: PPO (Policy + Critic, 40 steps, KL=0.01)
-python 03_train_grpo.py             # Day 1: GRPO (Policy only, group of 4, 40 steps)
-python 04_reward_hack_length.py     # Day 2: Gemma 3 1B length reward hack + GRPO dead zone
-python 05_neural_reward_hack.py     # Day 3: Llama 3.2 1B + DeBERTa Neural Judge (KL=0.00 vs 0.08)
-python 06_train_dpo.py              # Day 4: SmolLM2-1.7B DPO (4 epochs on 20 pairs, ~23s)
+python 01_baseline.py # Day 1: measure untouched Qwen2.5-0.5B-Instruct (20 fixed prompts, seed=42)
+python 02_train_ppo.py # Day 1: PPO (Policy + Critic, 40 steps, KL=0.01)
+python 03_train_grpo.py # Day 1: GRPO (Policy only, group of 4, 40 steps)
+python 04_reward_hack_length.py # Day 2: Gemma 3 1B length reward hack + GRPO dead zone
+python 05_neural_reward_hack.py # Day 3: Llama 3.2 1B + DeBERTa Neural Judge (KL=0.00 vs 0.08)
+python 06_train_dpo.py # Day 4: SmolLM2-1.7B DPO (4 epochs on 20 pairs, ~23s)
 python 07_memory_bandwidth_bench.py # Day 5: T4 Prefill (512 tok) vs Decode (batch=1 & batch=16)
-python 08_llamacpp_race_t4.py       # Day 6: llama.cpp GGUF Q8_0 vs Q4_K_M benchmark
+python 08_llamacpp_race_t4.py # Day 6: llama.cpp GGUF Q8_0 vs Q4_K_M benchmark
 ```
 
 ## Key File Map
